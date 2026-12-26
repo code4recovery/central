@@ -4,12 +4,36 @@ import { useLoaderData } from "@remix-run/react";
 import { Message } from "~/components";
 import { formatString } from "~/helpers";
 import { useTranslation } from "~/hooks";
-import { db, getIDs, getStrings, sendMail } from "~/utils";
+import { db, forbidden, getStrings, getUser, sendMail } from "~/utils";
 
 export const loader: LoaderFunction = async ({ params, request }) => {
-  const { userID: repID } = await getIDs(request);
+  const { canLogIn, user: rep } = await getUser(request);
   const strings = await getStrings(request);
   const { groupID, userID } = params;
+
+  // get the group name for the email and page
+  const group = await db.group.findUniqueOrThrow({
+    select: {
+      accountID: true,
+      name: true,
+      recordID: true,
+      userIDs: true,
+    },
+    where: {
+      id: groupID,
+    },
+  });
+
+  // only a rep of this group, or a user of its account, can approve
+  if (
+    !rep ||
+    !(
+      group.userIDs.includes(rep.id) ||
+      (canLogIn && rep.accounts.some(({ id }) => id === group.accountID))
+    )
+  ) {
+    throw forbidden();
+  }
 
   // confirm requesting user exists
   const user = await db.user.findUniqueOrThrow({
@@ -23,18 +47,6 @@ export const loader: LoaderFunction = async ({ params, request }) => {
     },
     where: {
       id: userID,
-    },
-  });
-
-  // get the group name for the email and page
-  const group = await db.group.findUniqueOrThrow({
-    select: {
-      name: true,
-      recordID: true,
-      userIDs: true,
-    },
-    where: {
-      id: groupID,
     },
   });
 
@@ -54,7 +66,7 @@ export const loader: LoaderFunction = async ({ params, request }) => {
       data: {
         groupID,
         type: "add", // todo change this to "addGroupRep"
-        userID: repID,
+        userID: rep.id,
         targetID: user.id,
       },
     });
@@ -76,7 +88,7 @@ export const loader: LoaderFunction = async ({ params, request }) => {
     });
   }
 
-  return json({ group, user });
+  return json({ group: { name: group.name }, user: { name: user.name } });
 };
 
 export default function Approve() {

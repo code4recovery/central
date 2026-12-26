@@ -15,7 +15,16 @@ export const meta: MetaFunction = () => ({
 
 export const loader: LoaderFunction = async () => {
   const loadedActivity = await db.activity.findMany({
-    include: { changes: true, group: true, meeting: true, user: true },
+    select: {
+      id: true,
+      approved: true,
+      changes: { select: { field: true } },
+      createdAt: true,
+      group: { select: { id: true, name: true } },
+      meeting: { select: { id: true, name: true } },
+      type: true,
+      user: { select: { emailHash: true, name: true } },
+    },
     where: {
       AND: {
         type: { startsWith: "request" },

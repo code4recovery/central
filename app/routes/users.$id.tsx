@@ -6,20 +6,32 @@ import { validationError } from "remix-validated-form";
 import { Alerts, Button, Columns, Form, Template } from "~/components";
 import { formatValidator, validObjectId } from "~/helpers";
 import { useTranslation, useUser } from "~/hooks";
-import { db, getIDs, getStrings, redirectWith } from "~/utils";
+import { db, forbidden, getStrings, getUser, redirectWith } from "~/utils";
+
+// admins can open the users of their account, everyone else only their own profile
+async function checkAccess(id: string, request: Request) {
+  const { accountID, isAdmin, user } = await getUser(request);
+  const allowed =
+    id === user?.id ||
+    (isAdmin &&
+      (await db.user.count({ where: { id, accountIDs: { has: accountID } } })));
+  if (!allowed) {
+    throw forbidden();
+  }
+  return { accountID, isAdmin };
+}
 
 export const action: ActionFunction = async ({ params: { id }, request }) => {
   if (!validObjectId(id)) {
     return redirect("/users"); // todo flash invalid id message to this page
   }
+  const { accountID, isAdmin } = await checkAccess(id, request);
   const validator = formatValidator("user");
   const strings = await getStrings(request);
   const { data, error } = await validator.validate(await request.formData());
   if (error) {
     return validationError(error);
   }
-
-  const { accountID } = await getIDs(request);
 
   const { name, email, admin } = data;
 
@@ -28,9 +40,11 @@ export const action: ActionFunction = async ({ params: { id }, request }) => {
     data: {
       name,
       email,
-      adminAccounts: admin
-        ? { connect: { id: accountID } }
-        : { disconnect: { id: accountID } },
+      ...(isAdmin && {
+        adminAccounts: admin
+          ? { connect: { id: accountID } }
+          : { disconnect: { id: accountID } },
+      }),
     },
   });
   return redirectWith("/users", request, {
@@ -38,11 +52,15 @@ export const action: ActionFunction = async ({ params: { id }, request }) => {
   });
 };
 
-export const loader: LoaderFunction = async ({ params: { id } }) => {
+export const loader: LoaderFunction = async ({ params: { id }, request }) => {
   if (!validObjectId(id)) {
     return redirect("/users"); // todo flash invalid id message to this page
   }
-  const user = await db.user.findFirst({ where: { id } });
+  await checkAccess(id, request);
+  const user = await db.user.findFirst({
+    select: { adminAccountIDs: true, email: true, name: true },
+    where: { id },
+  });
   return json(user);
 };
 

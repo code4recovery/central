@@ -6,6 +6,28 @@ const { createRequestHandler } = require("@remix-run/express");
 
 const BUILD_DIR = path.join(process.cwd(), "build");
 
+// Check access before every loader and action. Remix runs them in parallel with the
+// root loader, or without it, so a check there does not protect them.
+function protect(build) {
+  const { authorize } = build.routes.root.module;
+  const guard = (id, handler) =>
+    handler &&
+    (async (args) => {
+      await authorize(id, args.request);
+      return handler(args);
+    });
+  const routes = Object.entries(build.routes).map(([id, route]) => {
+    const { action, loader } = route.module;
+    const module = {
+      ...route.module,
+      action: guard(id, action),
+      loader: guard(id, loader),
+    };
+    return [id, { ...route, module }];
+  });
+  return { ...build, routes: Object.fromEntries(routes) };
+}
+
 const app = express();
 
 app.use(compression());
@@ -32,12 +54,12 @@ app.all(
         purgeRequireCache();
 
         return createRequestHandler({
-          build: require(BUILD_DIR),
+          build: protect(require(BUILD_DIR)),
           mode: process.env.NODE_ENV,
         })(req, res, next);
       }
     : createRequestHandler({
-        build: require(BUILD_DIR),
+        build: protect(require(BUILD_DIR)),
         mode: process.env.NODE_ENV,
       })
 );

@@ -6,9 +6,18 @@ import { validationError } from "remix-validated-form";
 import { Alerts, Columns, Form, Template } from "~/components";
 import { formatString, formatToken, formatValidator } from "~/helpers";
 import { useTranslation, useUser } from "~/hooks";
-import { db, getIDs, getStrings, redirectWith, sendMail } from "~/utils";
+import {
+  db,
+  getIDs,
+  getStrings,
+  redirectWith,
+  requireAdmin,
+  sendMail,
+} from "~/utils";
 
 export const action: ActionFunction = async ({ request }) => {
+  await requireAdmin(request);
+
   const { accountID } = await getIDs(request);
   const strings = await getStrings(request);
 
