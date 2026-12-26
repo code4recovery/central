@@ -30,7 +30,7 @@ export const meta: MetaFunction = () => ({
 
 export default function Users() {
   const { alert, users } = useLoaderData();
-  const { currentAccountID, isAdmin } = useUser();
+  const { currentAccountID, id: userID, isAdmin } = useUser();
   const strings = useTranslation();
 
   return (
@@ -62,7 +62,7 @@ export default function Users() {
           role: user.adminAccountIDs.includes(currentAccountID) && (
             <Chiclet>{strings.users.admin}</Chiclet>
           ),
-          link: `/users/${user.id}`,
+          link: isAdmin || user.id === userID ? `/users/${user.id}` : undefined,
           lastSeen: user.lastSeen
             ? formatDate(user.lastSeen.toString())
             : strings.users.last_seen_never,

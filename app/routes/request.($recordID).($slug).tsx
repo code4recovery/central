@@ -276,7 +276,10 @@ export const loader = async ({ params, request }: DataFunctionArgs) => {
       })
     : undefined;
 
-  const meeting = meetingID ? await getMeeting(meetingID.id) : undefined;
+  // without the names of the people who edited it
+  const meeting = meetingID
+    ? { ...(await getMeeting(meetingID.id)), activity: undefined }
+    : undefined;
 
   const { languages, types } = await optionsInUse(accountID);
 

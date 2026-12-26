@@ -2,7 +2,7 @@ import { ActionFunction, json, LoaderFunction } from "@remix-run/node";
 import { useActionData, useLoaderData, useNavigation } from "@remix-run/react";
 
 import { Alerts, Button, Template } from "~/components";
-import { db } from "~/utils";
+import { db, requireAdmin } from "~/utils";
 
 type Report = {
   entity: string;
@@ -82,6 +82,8 @@ const getData = async () => {
 };
 
 export const action: ActionFunction = async ({ request }) => {
+  await requireAdmin(request);
+
   const formData = new URLSearchParams(await request.text());
   const entity = formData.get("entity");
 
@@ -137,7 +139,9 @@ export const action: ActionFunction = async ({ request }) => {
   return null;
 };
 
-export const loader: LoaderFunction = async () => {
+export const loader: LoaderFunction = async ({ request }) => {
+  await requireAdmin(request);
+
   const reports: Report[] = [];
 
   const {

@@ -13,6 +13,21 @@ if (!process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET must be set");
 }
 
+// Routes that work without an account. Any other route needs a user who can log in,
+// also one that is added later.
+const publicRoutes = [
+  "root", // only the visitor's own details, see getUserOrRedirect
+  "routes/_index",
+  "routes/auth.$emailHash.$loginToken",
+  "routes/auth.out",
+  "routes/feeds.$accountID",
+  "routes/logo[.]svg",
+  "routes/request.($recordID).($slug)",
+];
+
+// Group reps open this from an email. It needs a session, and checks the rest itself.
+const approveRoute = "routes/approve.$groupID.$userID";
+
 const storage = createCookieSessionStorage({
   cookie: {
     httpOnly: true,
@@ -24,6 +39,14 @@ const storage = createCookieSessionStorage({
     secure: process.env.NODE_ENV === "production",
   },
 });
+
+export async function authorize(routeID: string, request: Request) {
+  if (publicRoutes.includes(routeID)) return;
+  const { canLogIn, user } = await getUser(request);
+  if (!canLogIn && !(user && routeID === approveRoute)) {
+    throw unauthorized(request);
+  }
+}
 
 export async function changeAccount(request: Request, account: Account) {
   const session = await getSession(request);
@@ -59,6 +82,10 @@ export async function createUserSession({
   });
 }
 
+export function forbidden() {
+  return new Response(null, { status: 403, statusText: "Forbidden" });
+}
+
 export async function getIDs(request: Request) {
   const session = await getSession(request);
   return {
@@ -78,24 +105,8 @@ export async function getStrings(request: Request) {
   return isLanguage(language) ? translations[language] : translations.en;
 }
 
-export async function getUserOrRedirect(request: Request) {
-  const { pathname } = new URL(request.url);
-
-  // return default user if it's a static route (doesn't need to be authenticated)
-  if (pathname.endsWith(".svg")) {
-    return {
-      theme: config.themes[config.defaultTheme as keyof typeof config.themes],
-    };
-  }
-
-  // limited number of public routes on the site
-  const routeIsLoggedOut = pathname === "/" || pathname.startsWith("/auth");
-
-  // request form can be authenticated or not
-  const routeIsPublic = pathname.startsWith("/request") || routeIsLoggedOut;
-
-  // get user
-  const { userID } = await getIDs(request);
+export async function getUser(request: Request) {
+  const { accountID, userID } = await getIDs(request);
   const user = userID
     ? await db.user.findFirst({
         select: {
@@ -117,11 +128,34 @@ export async function getUserOrRedirect(request: Request) {
       })
     : undefined;
 
-  if (user) {
-    const canLogIn = user.accounts.some(
-      (account) => account.id === user.currentAccountID,
+  // loaders and actions use the account in the session, so it has to be theirs too
+  const canLogIn =
+    !!user &&
+    [accountID, user.currentAccountID].every((accountID) =>
+      user.accounts.some(({ id }) => id === accountID),
     );
 
+  const isAdmin = canLogIn && user.adminAccountIDs.includes(accountID);
+
+  return { accountID, canLogIn, isAdmin, user };
+}
+
+export async function getUserOrRedirect(request: Request) {
+  const { pathname } = new URL(request.url);
+
+  // limited number of public routes on the site
+  const routeIsLoggedOut = pathname === "/" || pathname.startsWith("/auth/");
+
+  // request form and approve link also work without an account
+  const routeIsPublic =
+    pathname === "/request" ||
+    pathname.startsWith("/request/") ||
+    pathname.startsWith("/approve/") ||
+    routeIsLoggedOut;
+
+  const { accountID, canLogIn, isAdmin, user } = await getUser(request);
+
+  if (user) {
     if (routeIsLoggedOut) {
       throw redirect(canLogIn ? config.home : "/request");
     } else if (!routeIsPublic && !canLogIn) {
@@ -130,20 +164,19 @@ export async function getUserOrRedirect(request: Request) {
 
     await db.user.update({
       data: { lastSeen: new Date() },
-      where: { id: userID },
+      where: { id: user.id },
     });
   } else if (!routeIsPublic) {
     throw unauthorized(request);
   }
 
-  const account = user?.accounts.find(({ id }) => id === user.currentAccountID);
-
-  const isAdmin = user?.adminAccountIDs.includes(user.currentAccountID);
+  const account = user?.accounts.find(({ id }) => id === accountID);
 
   const theme = account?.theme ?? config.defaultTheme;
 
   return {
     ...user,
+    currentAccountID: accountID,
     isAdmin,
     accountUrl: account?.url,
     theme: config.themes[theme as keyof typeof config.themes],
@@ -200,6 +233,13 @@ export async function redirectWith(
       "Set-Cookie": await storage.commitSession(session),
     },
   });
+}
+
+export async function requireAdmin(request: Request) {
+  const { isAdmin } = await getUser(request);
+  if (!isAdmin) {
+    throw forbidden();
+  }
 }
 
 function unauthorized(request: Request) {

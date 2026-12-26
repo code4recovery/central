@@ -22,7 +22,7 @@ export const action: ActionFunction = async ({ params, request }) => {
 
   // security
   const { userID } = await getIDs(request);
-  const account = db.account.findFirst({
+  const account = await db.account.findFirst({
     where: { id: params.id, adminIDs: { has: userID } },
   });
   if (!account) {

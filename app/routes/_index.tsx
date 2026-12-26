@@ -24,7 +24,13 @@ import {
 import { useTranslation, useUser } from "~/hooks";
 import { en } from "~/i18n";
 import { DefaultAccountLogo } from "~/icons";
-import { createUserSession, db, getStrings, sendMail } from "~/utils";
+import {
+  createUserSession,
+  db,
+  forbidden,
+  getStrings,
+  sendMail,
+} from "~/utils";
 
 export const action: ActionFunction = async ({ request }) => {
   const formData = await request.formData();
@@ -44,6 +50,11 @@ export const action: ActionFunction = async ({ request }) => {
   }
 
   if (subaction === "account-create") {
+    // only to set up a new installation
+    if (await db.account.count()) {
+      throw forbidden();
+    }
+
     const { email, name, account_name, url } = data;
 
     const emailHash = md5(email);

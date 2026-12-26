@@ -29,6 +29,9 @@ import {
 import styles from "./tailwind.css";
 import type { Geocode } from "./types";
 
+// server.js runs this before every loader and action
+export { authorize } from "~/utils";
+
 export const links: LinksFunction = () => [
   { rel: "stylesheet", href: styles },
   {
