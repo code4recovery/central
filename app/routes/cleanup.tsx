@@ -28,12 +28,23 @@ const getData = async () => {
   const validGroupIds = validGroups.map(({ id }) => id);
   const validMeetingIds = validMeetings.map(({ id }) => id);
 
+  // keep users who made or approved changes, even without an account or a group
+  const [authors, approvers] = await Promise.all([
+    db.activity.groupBy({ by: ["userID"] }),
+    db.activity.groupBy({ by: ["approverID"] }),
+  ]);
+  const activityUserIds = [
+    ...authors.map(({ userID }) => userID),
+    ...approvers.map(({ approverID }) => approverID),
+  ].filter((id): id is string => !!id);
+
   const validUsers = await db.user.findMany({
     select: { id: true },
     where: {
       OR: [
         { accounts: { some: { id: { in: accountIds } } } },
         { groups: { some: { id: { in: validGroupIds } } } },
+        { id: { in: activityUserIds } },
       ],
     },
   });
